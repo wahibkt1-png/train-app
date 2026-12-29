@@ -9,6 +9,12 @@ concurrency:
   group: build
   cancel-in-progress: true
 jobs:
+  # Shows whether GitHub gives this account any machine at all.
+  hello:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo ok
   build:
     # Queue on several kinds of Mac; the first one that is free makes the build.
     strategy:
