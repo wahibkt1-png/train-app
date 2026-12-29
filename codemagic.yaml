@@ -1,0 +1,34 @@
+workflows:
+  train-app:
+    name: Build app
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    environment:
+      xcode: latest
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Make the Xcode project
+        script: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build without signing
+        script: |
+          set -eo pipefail
+          xcodebuild -project TrainApp.xcodeproj -scheme TrainApp -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=$PROJECT_BUILD_NUMBER \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Pack the IPA
+        script: |
+          set -e
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/TrainApp.app out/Payload/
+          cd out && zip -qry TrainApp.ipa Payload
+    artifacts:
+      - out/TrainApp.ipa
