@@ -3,8 +3,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      try:
+        default: '1'
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: build
   cancel-in-progress: true
@@ -57,3 +61,21 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 && exit 0
           gh release create "$TAG" out/TrainApp.ipa \
             --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" --notes "Unsigned IPA for SideStore." --latest
+  # GitHub drops a job after 15 minutes without a free Mac. Line up again, at most 14 times.
+  again:
+    needs: build
+    if: always() && needs.build.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TRY: ${{ inputs.try || '1' }}
+    steps:
+      - run: |
+          got=$(gh api "repos/$GH_REPO/actions/runs/${{ github.run_id }}/jobs" --jq '[.jobs[]|select((.name|startswith("build")) and (.runner_name//"")!="")]|length')
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          echo "Macs that started: $got, try $TRY"
+          if [ "$got" = 0 ] && [ "$head" = "$GITHUB_SHA" ] && [ "$TRY" -lt 14 ]; then
+            gh workflow run build.yml --ref main -f try=$((TRY+1))
+          fi
