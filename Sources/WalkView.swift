@@ -4,7 +4,8 @@ import SwiftUI
 struct WalkView: View {
     let station: Station
     @ObservedObject var board: Board
-    @State var departure: Departure
+    /// Nil when you only want the way to the station.
+    @State var departure: Departure?
     @StateObject private var guide = WalkGuide()
     @State private var camera: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @Environment(\.dismiss) private var dismiss
@@ -55,7 +56,7 @@ struct WalkView: View {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: board.departures) { _, new in
-            if let fresh = new.first(where: { $0.id == departure.id }) { departure = fresh }
+            if let fresh = new.first(where: { $0.id == departure?.id }) { departure = fresh }
         }
     }
 
@@ -88,7 +89,7 @@ struct WalkView: View {
     }
 
     private func sheet(now: Date) -> some View {
-        let spare = Int(((departure.actual.timeIntervalSince(now) - guide.secondsLeft) / 60).rounded(.down))
+        let spare = departure.map { Int((($0.actual.timeIntervalSince(now) - guide.secondsLeft) / 60).rounded(.down)) }
         return VStack(spacing: 18) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -105,15 +106,19 @@ struct WalkView: View {
                     }
                 }
             }
-            DepartureRow(departure: departure, now: now)
-                .padding(.horizontal, 16).padding(.vertical, 14)
-                .background(Look.soft, in: RoundedRectangle(cornerRadius: 18))
+            if let departure {
+                DepartureRow(departure: departure, now: now)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .background(Look.soft, in: RoundedRectangle(cornerRadius: 18))
+            }
             HStack(spacing: 10) {
-                Button { nextTrain(after: now) } label: {
-                    Text("Later train").frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Look.soft, in: RoundedRectangle(cornerRadius: 16))
+                if departure != nil {
+                    Button { nextTrain() } label: {
+                        Text("Later train").frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Look.soft, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .foregroundStyle(.primary)
                 }
-                .foregroundStyle(.primary)
                 Button { dismiss() } label: {
                     Text("End walk").frame(maxWidth: .infinity, minHeight: 52)
                         .background(Look.ink, in: RoundedRectangle(cornerRadius: 16))
@@ -131,25 +136,28 @@ struct WalkView: View {
         )
     }
 
-    private func headline(_ spare: Int) -> String {
-        if departure.cancelled { return "Train cancelled" }
+    private func headline(_ spare: Int?) -> String {
+        if departure?.cancelled == true { return "Train cancelled" }
         if guide.route == nil { return "One moment" }
         if guide.arrived { return "You're there" }
+        guard let spare else { return "On your way" }
         if spare >= 2 { return "You'll make it" }
         return spare >= 0 ? "Hurry up" : "Too tight"
     }
 
-    private func detail(_ spare: Int) -> String {
-        if departure.cancelled { return "Tap Later train" }
+    private func detail(_ spare: Int?) -> String {
+        if departure?.cancelled == true { return "Tap Later train" }
         if guide.route == nil { return "Finding the way" }
+        guard let spare else { return "to " + station.name }
         return spare >= 0 ? "\(spare) min to spare" : "\(-spare) min short"
     }
 
-    private func nextTrain(after now: Date) {
+    private func nextTrain() {
+        guard let departure else { return }
         let same = board.departures.first {
             $0.actual > departure.actual && !$0.cancelled && $0.line == departure.line && $0.destination == departure.destination
         }
         let any = board.departures.first { $0.actual > departure.actual && !$0.cancelled }
-        if let next = same ?? any { departure = next }
+        if let next = same ?? any { self.departure = next }
     }
 }

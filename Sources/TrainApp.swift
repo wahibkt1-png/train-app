@@ -103,6 +103,9 @@ struct BoardView: View {
                         NavigationLink(value: departure) { DepartureRow(departure: departure, now: context.date) }
                             .disabled(departure.cancelled)
                     }
+                    NavigationLink(value: board.station) {
+                        Label("Walk to this station", systemImage: "figure.walk").fontWeight(.semibold)
+                    }
                     if board.departures.isEmpty && board.problem == nil {
                         Text(board.loading ? "Loading trains" : "No trains in the next two hours")
                             .foregroundStyle(.secondary)
@@ -114,6 +117,9 @@ struct BoardView: View {
             .navigationTitle(board.station.name)
             .navigationDestination(for: Departure.self) {
                 WalkView(station: board.station, board: board, departure: $0)
+            }
+            .navigationDestination(for: Station.self) {
+                WalkView(station: $0, board: board, departure: nil)
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
