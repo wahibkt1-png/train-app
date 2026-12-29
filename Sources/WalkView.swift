@@ -2,10 +2,10 @@ import MapKit
 import SwiftUI
 
 struct WalkView: View {
-    let station: Station
-    @ObservedObject var board: Board
-    /// Nil when you only want the way to the station.
-    @State var departure: Departure?
+    let goal: Spot
+    /// The train or bus to catch, then later ones. Empty when you only want the way.
+    @State var rides: [Ride]
+    @State private var index = 0
     @StateObject private var guide = WalkGuide()
     @State private var camera: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @Environment(\.dismiss) private var dismiss
@@ -16,14 +16,12 @@ struct WalkView: View {
                 MapPolyline(route.polyline)
                     .stroke(Look.blue, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round, dash: [0.1, 15]))
             }
-            if let target = guide.target {
-                Annotation(station.name, coordinate: target, anchor: .bottom) {
-                    Image(systemName: "tram.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Look.ink, in: RoundedRectangle(cornerRadius: 12))
-                }
+            Annotation(goal.name, coordinate: goal.coordinate, anchor: .bottom) {
+                Image(systemName: goal.stopId == nil ? "flag.fill" : (ride.map { Vehicle.icon($0.mode) } ?? Vehicle.icon(goal.modes)))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Look.ink, in: RoundedRectangle(cornerRadius: 12))
             }
             UserAnnotation()
         }
@@ -36,7 +34,7 @@ struct WalkView: View {
                     withAnimation { camera = .userLocation(followsHeading: true, fallback: .automatic) }
                 } label: {
                     Image(systemName: "location.fill")
-                        .foregroundStyle(Look.blue)
+                        .foregroundStyle(Look.link)
                         .frame(width: 48, height: 48)
                         .background(Look.card, in: Circle())
                         .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
@@ -47,17 +45,16 @@ struct WalkView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         .onAppear {
-            guide.start(to: station)
+            guide.start(to: goal)
             UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
             guide.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         }
-        .onChange(of: board.departures) { _, new in
-            if let fresh = new.first(where: { $0.id == departure?.id }) { departure = fresh }
-        }
+        .task { await keepFresh() }
     }
 
     private var turnCard: some View {
@@ -89,55 +86,45 @@ struct WalkView: View {
     }
 
     private func sheet(now: Date) -> some View {
-        let spare = departure.map { Int((($0.actual.timeIntervalSince(now) - guide.secondsLeft) / 60).rounded(.down)) }
+        let spare = ride.map { Int((($0.actual.timeIntervalSince(now) - guide.secondsLeft) / 60).rounded(.down)) }
         return VStack(spacing: 18) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(headline(spare)).font(.system(size: 28, weight: .bold))
-                    Text(detail(spare)).font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary)
+                    Text(headline(spare)).font(.app(28, .bold)).foregroundStyle(Look.text)
+                    Text(detail(spare)).font(.app(17)).foregroundStyle(Look.quiet).lineLimit(2)
                 }
                 Spacer()
                 if guide.route != nil {
                     VStack(alignment: .trailing, spacing: 6) {
-                        Text("\(Int((guide.secondsLeft / 60).rounded(.up))) min")
-                            .font(.system(size: 28, weight: .bold)).foregroundStyle(Look.blue)
-                        Text(Look.metres(guide.metresLeft))
-                            .font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary)
+                        Text("\(Int((guide.secondsLeft / 60).rounded(.up))) min").font(.app(28, .bold)).foregroundStyle(Look.link)
+                        Text(Look.metres(guide.metresLeft)).font(.app(17)).foregroundStyle(Look.quiet)
                     }
+                    .fixedSize()
                 }
             }
-            if let departure {
-                DepartureRow(departure: departure, now: now)
-                    .padding(.horizontal, 16).padding(.vertical, 14)
+            if let ride {
+                RideRow(ride: ride, now: now).padding(.horizontal, 16).padding(.vertical, 14)
                     .background(Look.soft, in: RoundedRectangle(cornerRadius: 18))
             }
             HStack(spacing: 10) {
-                if departure != nil {
-                    Button { nextTrain() } label: {
-                        Text("Later train").frame(maxWidth: .infinity, minHeight: 52)
-                            .background(Look.soft, in: RoundedRectangle(cornerRadius: 16))
-                    }
-                    .foregroundStyle(.primary)
+                if let next = nextIndex {
+                    Button { index = next } label: { WideButton(title: "Next one", fill: Look.soft, colour: Look.text) }
                 }
-                Button { dismiss() } label: {
-                    Text("End walk").frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Look.ink, in: RoundedRectangle(cornerRadius: 16))
-                }
-                .foregroundStyle(.white)
+                Button { dismiss() } label: { WideButton(title: "End walk", fill: Look.inkSoft) }
             }
-            .font(.system(size: 17, weight: .semibold))
         }
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 8)
         .background(
-            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28)
-                .fill(Look.card)
-                .shadow(color: .black.opacity(0.12), radius: 10, y: -4)
-                .ignoresSafeArea(edges: .bottom)
+            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Look.card)
+                .shadow(color: .black.opacity(0.12), radius: 10, y: -4).ignoresSafeArea(edges: .bottom)
         )
     }
 
+    private var ride: Ride? { rides.indices.contains(index) ? rides[index] : nil }
+    private var nextIndex: Int? { rides.indices.first { $0 > index && !rides[$0].cancelled } }
+
     private func headline(_ spare: Int?) -> String {
-        if departure?.cancelled == true { return "Train cancelled" }
+        if ride?.cancelled == true { return "Cancelled" }
         if guide.route == nil { return "One moment" }
         if guide.arrived { return "You're there" }
         guard let spare else { return "On your way" }
@@ -146,18 +133,26 @@ struct WalkView: View {
     }
 
     private func detail(_ spare: Int?) -> String {
-        if departure?.cancelled == true { return "Tap Later train" }
+        if ride?.cancelled == true { return nextIndex == nil ? "Check for another connection" : "Tap Next one" }
         if guide.route == nil { return "Finding the way" }
-        guard let spare else { return "to " + station.name }
-        return spare >= 0 ? "\(spare) min to spare" : "\(-spare) min short"
+        guard let spare else { return "to " + goal.name }
+        return (spare >= 0 ? "\(spare) min to spare" : "\(-spare) min short") + " at " + goal.name
     }
 
-    private func nextTrain() {
-        guard let departure else { return }
-        let same = board.departures.first {
-            $0.actual > departure.actual && !$0.cancelled && $0.line == departure.line && $0.destination == departure.destination
+    /// Keeps the delay fresh while you walk.
+    private func keepFresh() async {
+        guard !rides.isEmpty, goal.stopId != nil else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(60))
+            guard let board = try? await Transit.board(at: goal) else { continue }
+            for i in rides.indices {
+                guard let id = rides[i].tripId, let fresh = board.first(where: { $0.tripId == id }) else { continue }
+                rides[i].actual = fresh.actual
+                rides[i].realTime = fresh.realTime
+                rides[i].platform = fresh.platform
+                rides[i].platformChanged = fresh.platformChanged
+                rides[i].cancelled = fresh.cancelled
+            }
         }
-        let any = board.departures.first { $0.actual > departure.actual && !$0.cancelled }
-        if let next = same ?? any { self.departure = next }
     }
 }

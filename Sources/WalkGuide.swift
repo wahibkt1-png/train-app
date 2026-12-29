@@ -2,11 +2,10 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// Finds the walking route to a station and follows you along it.
+/// Finds the walking route to a stop or place and follows you along it.
 @MainActor
 final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var route: MKRoute?
-    @Published var target: CLLocationCoordinate2D?
     @Published var instruction = "Finding the way"
     @Published var metresToTurn: CLLocationDistance = 0
     @Published var metresLeft: CLLocationDistance = 0
@@ -14,7 +13,7 @@ final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var arrived = false
 
     private let manager = CLLocationManager()
-    private var station: Station?
+    private var goal: Spot?
     private var points: [MKMapPoint] = []
     private var distances: [CLLocationDistance] = []           // metres from the start, per point
     private var turns: [(at: CLLocationDistance, text: String)] = []
@@ -35,8 +34,8 @@ final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
         return route.expectedTravelTime * (metresLeft / route.distance)
     }
 
-    func start(to station: Station) {
-        self.station = station
+    func start(to goal: Spot) {
+        self.goal = goal
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .denied, .restricted: problem = "Allow location for this app in iPhone Settings to get walking directions."
@@ -48,7 +47,7 @@ final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
-            if let station = self.station { self.start(to: station) }
+            if let goal = self.goal { self.start(to: goal) }
         }
     }
 
@@ -71,16 +70,14 @@ final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func findRoute(from here: CLLocation) async {
-        guard !loading, let station, Date().timeIntervalSince(lastRouted) > 5 else { return }
+        guard !loading, let goal, Date().timeIntervalSince(lastRouted) > 5 else { return }
         loading = true
         lastRouted = Date()
         defer { loading = false }
         do {
-            if target == nil { target = try await locate(station) }
-            guard let target else { return }
             let request = MKDirections.Request()
             request.source = MKMapItem(placemark: MKPlacemark(coordinate: here.coordinate))
-            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: target))
+            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: goal.coordinate))
             request.transportType = .walking
             guard let found = try await MKDirections(request: request).calculate().routes.first else { return }
             use(found)
@@ -89,18 +86,6 @@ final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
         } catch {
             if route == nil { problem = "Couldn't find a walking route. Trying again when you move." }
         }
-    }
-
-    private func locate(_ station: Station) async throws -> CLLocationCoordinate2D? {
-        let search = MKLocalSearch.Request()
-        search.naturalLanguageQuery = "Bahnhof " + station.name
-        search.region = MKCoordinateRegion(center: .init(latitude: 51.2, longitude: 10.4), latitudinalMeters: 900_000, longitudinalMeters: 700_000)
-        search.resultTypes = .pointOfInterest
-        search.pointOfInterestFilter = MKPointOfInterestFilter(including: [.publicTransport])
-        let items = try await MKLocalSearch(request: search).start().mapItems
-        let word = station.name.lowercased()
-        let best = items.first { ($0.name ?? "").lowercased().contains(word) } ?? items.first
-        return best?.placemark.coordinate
     }
 
     private func use(_ new: MKRoute) {
@@ -140,13 +125,13 @@ final class WalkGuide: NSObject, ObservableObject, CLLocationManagerDelegate {
         metresLeft = max(0, total - walked)
         arrived = metresLeft < 25
         if arrived {
-            instruction = "You're at the station"
+            instruction = "You've arrived"
             metresToTurn = 0
         } else if let next = turns.first(where: { $0.at > walked + 8 }) {
             instruction = next.text
             metresToTurn = next.at - walked
         } else {
-            instruction = "Straight on to the station"
+            instruction = "Straight on"
             metresToTurn = metresLeft
         }
         return nearest
