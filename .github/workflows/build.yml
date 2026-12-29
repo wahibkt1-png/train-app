@@ -10,15 +10,29 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
+    # Queue on several kinds of Mac; the first one that is free makes the build.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: build-${{ github.run_number }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Stop if another Mac already built it
+        id: check
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "done=yes" >> "$GITHUB_OUTPUT"; fi
       - name: Make the Xcode project
+        if: steps.check.outputs.done != 'yes'
         run: |
           brew install xcodegen
           xcodegen generate
       - name: Build without signing
+        if: steps.check.outputs.done != 'yes'
         run: |
           set -o pipefail
           xcodebuild -project TrainApp.xcodeproj -scheme TrainApp -configuration Release \
@@ -26,13 +40,14 @@ jobs:
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Pack the IPA
+        if: steps.check.outputs.done != 'yes'
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/TrainApp.app out/Payload/
           cd out && zip -qry TrainApp.ipa Payload
       - name: Put it on the download page
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: steps.check.outputs.done != 'yes'
         run: |
-          gh release create "build-${{ github.run_number }}" out/TrainApp.ipa \
+          gh release view "$TAG" >/dev/null 2>&1 && exit 0
+          gh release create "$TAG" out/TrainApp.ipa \
             --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" --notes "Unsigned IPA for SideStore." --latest
