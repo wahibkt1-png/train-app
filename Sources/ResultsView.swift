@@ -11,6 +11,7 @@ struct ResultsView: View {
     @State private var later: String?
     @State private var problem: String?
     @State private var loading = true
+    @State private var walkTime: Int?
 
     private var saved: SavedTrip { SavedTrip(from: query.from, to: query.to) }
 
@@ -18,6 +19,7 @@ struct ResultsView: View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    if canWalk { walkRow }
                     if let earlier { more("Earlier", earlier, before: true) }
                     ForEach(trips, id: \.key) { trip in
                         NavigationLink { TripView(trip: trip, query: query, start: start) } label: { TripCard(trip: trip, now: context.date) }
@@ -41,6 +43,27 @@ struct ResultsView: View {
         .task { if trips.isEmpty { await load() } }
     }
 
+    /// Walking all the way, when you start where you are and it isn't too far.
+    private var canWalk: Bool {
+        guard query.from == nil, let start else { return false }
+        return start.location.distance(from: query.to.location) < 8000
+    }
+    private var walkRow: some View {
+        NavigationLink { WalkView(goal: query.to, rides: []) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "figure.walk").font(.app(20, .bold)).frame(width: 28)
+                Text("Walk the whole way").font(.app(18, .bold))
+                Spacer(minLength: 0)
+                if let walkTime { Text(Look.length(walkTime)).font(.app(16, .semibold)) }
+                Image(systemName: "chevron.right").font(.app(15, .semibold))
+            }
+            .foregroundStyle(Look.link)
+            .padding(.horizontal, 16).frame(minHeight: 58)
+            .background(Look.walk, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+    }
+
     private func more(_ title: String, _ cursor: String, before: Bool) -> some View {
         Button(title) { Task { await page(cursor, before: before) } }
             .font(.app(16, .semibold)).tint(Look.link).frame(minHeight: 44).disabled(loading)
@@ -60,6 +83,7 @@ struct ResultsView: View {
         do {
             let answer = try await Transit.plan(from: start, to: query.to, time: query.time, arrive: query.arrive, localOnly: query.localOnly)
             trips = unique(answer.itineraries)
+            walkTime = answer.direct?.first { $0.rides.isEmpty }?.duration
             earlier = usable(answer.previousPageCursor)
             later = usable(answer.nextPageCursor)
             problem = nil

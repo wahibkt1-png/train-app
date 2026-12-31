@@ -167,6 +167,7 @@ struct PlacePicker: View {
     let title: String
     var allowHere = false
     var stopsOnly = false
+    var anyPlace = false     // also shops and other places from Apple Maps
     let onPick: (Spot?) -> Void
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var finder: Finder
@@ -191,7 +192,7 @@ struct PlacePicker: View {
             }
             .listStyle(.plain)
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: stopsOnly ? "Station or bus stop" : "Stop, address or place")
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: stopsOnly ? "Station or bus stop" : anyPlace ? "Shop, address or stop" : "Stop, address or place")
             .autocorrectionDisabled()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task(id: text) {
@@ -200,7 +201,9 @@ struct PlacePicker: View {
                 try? await Task.sleep(for: .milliseconds(400))
                 if Task.isCancelled { return }
                 do {
-                    let found = try await Transit.search(wanted, near: finder.here, stopsOnly: stopsOnly)
+                    let found = anyPlace
+                        ? try await Places.search(wanted, near: finder.here)
+                        : try await Transit.search(wanted, near: finder.here, stopsOnly: stopsOnly)
                     if Task.isCancelled { return }
                     results = found
                     problem = found.isEmpty ? "Nothing found." : nil

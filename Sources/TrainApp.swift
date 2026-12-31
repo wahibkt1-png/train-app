@@ -11,7 +11,7 @@ struct TrainApp: App {
             TabView {
                 SearchView().tabItem { Label("Trips", systemImage: "magnifyingglass") }
                 NearbyView().tabItem { Label("Departures", systemImage: "list.bullet") }
-                StopMapView().tabItem { Label("Walk", systemImage: "figure.walk") }
+                WalkMapView().tabItem { Label("Walk", systemImage: "figure.walk") }
                 SavedView().tabItem { Label("Saved", systemImage: "bookmark") }
             }
             .tint(Look.link)

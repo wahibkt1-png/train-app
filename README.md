@@ -1,6 +1,6 @@
 # Trains
 
-A personal, non-commercial iPhone app: trips, live departures and walking directions to stations and bus stops.
+A personal, non-commercial iPhone app: trips, live departures and walking directions to stops and any place you pick.
 
 - Trip data: [Transitous](https://transitous.org) and [its sources](https://transitous.org/sources/), © OpenStreetMap contributors
 - Maps and walking directions: Apple Maps

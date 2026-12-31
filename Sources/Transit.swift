@@ -216,7 +216,7 @@ enum TransitError: LocalizedError {
 /// Free community service for public transport: https://transitous.org
 enum Transit {
     private static let host = "https://api.transitous.org/api/"
-    private static let agent = "WahibTrains/2.0 (https://github.com/wahibkt1-png/train-app)"
+    private static let agent = "WahibTrains/2.1 (https://github.com/wahibkt1-png/train-app)"
     private static var version = "v6"
 
     static func plan(from: Spot, to: Spot, time: Date?, arrive: Bool, localOnly: Bool, cursor: String? = nil) async throws -> PlanAnswer {

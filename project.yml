@@ -13,7 +13,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.wahibkt1.trainapp
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "2.0"
+        MARKETING_VERSION: "2.1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CURRENT_PROJECT_VERSION: "1"
     info:
@@ -24,4 +24,4 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocationWhenInUseUsageDescription: Shows where you are and guides you on foot to stations and bus stops.
+        NSLocationWhenInUseUsageDescription: Shows where you are and guides you on foot to stops and any place you pick.
